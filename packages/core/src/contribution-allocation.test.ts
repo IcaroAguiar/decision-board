@@ -228,7 +228,8 @@ test("fractional prices are not rounded while allocating", () => {
 		fixture({ contributionAmount: 1, candidates: [candidate({ currentPrice: 0.333 })] }),
 	);
 	assert.equal(result.planItems[0]?.quantity, 3);
-	assert.equal(result.planItems[0]?.estimatedValue, 0.9990000000000001);
+	assert.equal(result.planItems[0]?.estimatedValue, 0.999);
+	assert.equal(result.remainingCash, 0.001);
 	assert.ok(result.investedAmount <= 1);
 });
 test("rejects an overshooting lot even when it would reduce the absolute gap", () => {
@@ -306,6 +307,53 @@ test("decimal prices that exactly exhaust the budget leave no phantom cash", () 
 		result.planItems.map((item) => item.quantity),
 		[3],
 	);
+	assert.equal(result.planItems[0]?.estimatedValue, 0.3);
 	assert.equal(result.remainingCash, 0);
+	assert.equal(result.postAllocation.byPart.goal, 1);
 	assert.ok(!codes(result).includes("cash_unallocated"));
+});
+
+test("does not buy a lot even one representable price above the contribution", () => {
+	const result = simulateContributionAllocation(
+		fixture({
+			contributionAmount: 1,
+			candidates: [candidate({ currentPrice: 1.0000000000000002 })],
+		}),
+	);
+	assert.deepEqual(result.planItems, []);
+	assert.equal(result.investedAmount, 0);
+	assert.equal(result.remainingCash, 1);
+	assert.ok(codes(result).includes("cash_unallocated"));
+});
+
+test("preserves a positive cash remainder smaller than the old relative tolerance", () => {
+	const result = simulateContributionAllocation(
+		fixture({ contributionAmount: 1, candidates: [candidate({ currentPrice: 0.9999999999995 })] }),
+	);
+	assert.equal(result.planItems[0]?.estimatedValue, 0.9999999999995);
+	assert.equal(result.investedAmount, 0.9999999999995);
+	assert.equal(result.remainingCash, 0.0000000000005);
+	assert.equal(result.postAllocation.cash, 0.0000000000005);
+	assert.ok(codes(result).includes("cash_unallocated"));
+});
+
+test("an exact decimal minimum fits the first whole lot", () => {
+	for (const [minimum, price] of [
+		[0.9, 0.3],
+		[9e-16, 3e-16],
+	] as const) {
+		const result = simulateContributionAllocation(
+			fixture({
+				contributionAmount: minimum,
+				minOperationValue: minimum,
+				candidates: [candidate({ currentPrice: price, lotSize: 3 })],
+			}),
+		);
+		assert.deepEqual(
+			result.planItems.map(({ quantity, estimatedValue }) => [quantity, estimatedValue]),
+			[[3, minimum]],
+		);
+		assert.equal(result.investedAmount, minimum);
+		assert.equal(result.remainingCash, 0);
+	}
 });

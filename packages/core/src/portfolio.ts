@@ -46,33 +46,39 @@ const percentScale = 100;
 const percentRoundingScale = 100;
 
 export function calculatePositionValue(position: PortfolioPositionInput): number {
+	return roundMoney(positionValue(position));
+}
+
+function positionValue(position: PortfolioPositionInput): number {
 	assertFiniteNonNegative(position.quantity, "position.quantity");
 	assertFiniteNonNegative(position.currentPrice, "position.currentPrice");
 
-	return roundMoney(position.quantity * position.currentPrice);
+	return position.quantity * position.currentPrice;
 }
 
+/** Computes weights from unrounded values and returns each monetary bucket in cents. */
 export function calculateAllocation(
 	positions: PortfolioPositionInput[],
 	cashAccounts: PortfolioCashAccountInput[] = [],
 ): PortfolioAllocation {
-	const positionsValue = positions.reduce(
-		(total, position) => total + calculatePositionValue(position),
-		0,
-	);
-	const cashValue = calculateCashValue(cashAccounts);
-	const totalValue = roundMoney(positionsValue + cashValue);
+	return aggregatePortfolio(positions, cashAccounts).allocation;
+}
+
+function aggregatePortfolio(
+	positions: PortfolioPositionInput[],
+	cashAccounts: PortfolioCashAccountInput[],
+) {
+	let positionsValue = 0;
 	const byRiskCategory = createEmptyRiskAllocation();
 	const segmentValues = new Map<string, number>();
 	const assetValues = new Map<string, { assetId: string; ticker: string; value: number }>();
 
 	for (const position of positions) {
-		const value = calculatePositionValue(position);
-		byRiskCategory[position.riskCategory].value = roundMoney(
-			byRiskCategory[position.riskCategory].value + value,
-		);
+		const value = positionValue(position);
+		positionsValue += value;
+		byRiskCategory[position.riskCategory].value += value;
 		const segment = normalizedSegment(position.segment);
-		segmentValues.set(segment, roundMoney((segmentValues.get(segment) ?? 0) + value));
+		segmentValues.set(segment, (segmentValues.get(segment) ?? 0) + value);
 
 		const existingAsset = assetValues.get(position.assetId);
 		if (existingAsset) {
@@ -80,7 +86,7 @@ export function calculateAllocation(
 				throw new Error("position.ticker must be stable for the same assetId");
 			}
 
-			existingAsset.value = roundMoney(existingAsset.value + value);
+			existingAsset.value += value;
 		} else {
 			assetValues.set(position.assetId, {
 				assetId: position.assetId,
@@ -90,20 +96,25 @@ export function calculateAllocation(
 		}
 	}
 
+	const cashValue = calculateCashValue(cashAccounts);
+	const totalValue = positionsValue + cashValue;
 	const byAsset = [...assetValues.values()]
 		.map((asset) => ({
 			...asset,
+			value: roundMoney(asset.value),
 			percent: percentOf(asset.value, totalValue),
 		}))
 		.sort(compareAssetAllocation);
 
 	if (cashValue > 0) {
-		byRiskCategory.cash.value = roundMoney(byRiskCategory.cash.value + cashValue);
-		segmentValues.set(cashSegment, roundMoney((segmentValues.get(cashSegment) ?? 0) + cashValue));
+		byRiskCategory.cash.value += cashValue;
+		segmentValues.set(cashSegment, (segmentValues.get(cashSegment) ?? 0) + cashValue);
 	}
 
 	for (const category of riskCategories) {
-		byRiskCategory[category].percent = percentOf(byRiskCategory[category].value, totalValue);
+		const bucket = byRiskCategory[category];
+		bucket.percent = percentOf(bucket.value, totalValue);
+		bucket.value = roundMoney(bucket.value);
 	}
 
 	const bySegment = Object.fromEntries(
@@ -112,22 +123,23 @@ export function calculateAllocation(
 			.map(([segment, value]) => [
 				segment,
 				{
-					value,
+					value: roundMoney(value),
 					percent: percentOf(value, totalValue),
 				},
 			]),
 	);
 
 	return {
-		byAsset,
-		byRiskCategory,
-		bySegment,
+		positionsValue,
+		cashValue,
+		totalValue,
+		allocation: { byAsset, byRiskCategory, bySegment },
 	};
 }
 
 export function calculateEstimatedDividends(
 	positions: PortfolioPositionInput[],
-	totalValue = positions.reduce((total, position) => total + calculatePositionValue(position), 0),
+	totalValue = positions.reduce((total, position) => total + positionValue(position), 0),
 ): EstimatedDividends {
 	assertFiniteNonNegative(totalValue, "totalValue");
 
@@ -149,26 +161,24 @@ export function calculateEstimatedDividends(
 	};
 }
 
+/** Combines full-precision positions and cash before rounding the returned totals. */
 export function calculatePortfolioSummary(
 	positions: PortfolioPositionInput[],
 	cashAccounts: PortfolioCashAccountInput[] = [],
 ): PortfolioSummary {
-	const positionsValue = positions.reduce(
-		(total, position) => total + calculatePositionValue(position),
-		0,
+	const { positionsValue, cashValue, totalValue, allocation } = aggregatePortfolio(
+		positions,
+		cashAccounts,
 	);
-	const cashValue = calculateCashValue(cashAccounts);
-	const totalValue = roundMoney(positionsValue + cashValue);
-	const allocation = calculateAllocation(positions, cashAccounts);
 	const allocationByRiskCategory = Object.fromEntries(
 		riskCategories.map((category) => [category, allocation.byRiskCategory[category].value]),
 	) as Record<RiskCategory, number>;
 	const estimatedDividends = calculateEstimatedDividends(positions, totalValue);
 
 	return {
-		totalValue,
+		totalValue: roundMoney(totalValue),
 		positionsValue: roundMoney(positionsValue),
-		cashValue,
+		cashValue: roundMoney(cashValue),
 		assetCount: positions.length,
 		cashAccountCount: cashAccounts.length,
 		allocationByRiskCategory,
@@ -190,13 +200,11 @@ function createEmptyRiskAllocation(): Record<RiskCategory, AllocationBucket> {
 }
 
 function calculateCashValue(cashAccounts: PortfolioCashAccountInput[]): number {
-	return roundMoney(
-		cashAccounts.reduce((total, account) => {
-			assertFiniteNonNegative(account.balance, "cashAccount.balance");
+	return cashAccounts.reduce((total, account) => {
+		assertFiniteNonNegative(account.balance, "cashAccount.balance");
 
-			return total + account.balance;
-		}, 0),
-	);
+		return total + account.balance;
+	}, 0);
 }
 
 function normalizedSegment(segment: string | undefined): string {
@@ -213,7 +221,12 @@ function percentOf(value: number, totalValue: number): number {
 }
 
 function roundMoney(value: number): number {
-	return Math.round((value + Number.EPSILON) * moneyScale) / moneyScale;
+	// Use decimal digits for subcent values so binary multiplication cannot move a half cent.
+	const decimal = /^(\d+)\.(\d{2})(\d)\d*$/.exec(value.toString());
+	if (!decimal) return Math.round((value + Number.EPSILON) * moneyScale) / moneyScale;
+
+	const cents = Number(`${decimal[1]}${decimal[2]}`);
+	return (cents + (Number(decimal[3]) >= 5 ? 1 : 0)) / moneyScale;
 }
 
 function roundPercent(value: number): number {

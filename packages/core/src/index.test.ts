@@ -295,6 +295,73 @@ test("rounds money and percentages deterministically", () => {
 	assert.equal(summary.estimatedDividends.annual, 1.32);
 });
 
+test("rounds a decimal half cent up in positions and portfolio summaries", () => {
+	const position = {
+		assetId: fixtureIds.roundingAsset,
+		ticker: fixtureTickers.rounding,
+		quantity: 1,
+		riskCategory: "paper",
+	} as const;
+	for (const [currentPrice, expected] of [
+		[10.07499999, 10.07],
+		[10.075, 10.08],
+		[10.07500001, 10.08],
+		[0.005, 0.01],
+		[0, 0],
+		[Number.MIN_VALUE, 0],
+		[999_999_999_999.99, 999_999_999_999.99],
+	] as const) {
+		const priced = { ...position, currentPrice };
+		assert.equal(calculatePositionValue(priced), expected, `Position priced at ${currentPrice}`);
+		const summary = calculatePortfolioSummary([priced]);
+		assert.equal(summary.totalValue, expected);
+		assert.equal(summary.positionsValue, expected);
+		assert.equal(summary.allocation.byAsset[0]?.value, expected);
+	}
+});
+
+test("rounds only after summing positions in each portfolio aggregate", () => {
+	const position = {
+		assetId: fixtureIds.roundingAsset,
+		ticker: fixtureTickers.rounding,
+		quantity: 1,
+		currentPrice: 0.0049,
+		riskCategory: "paper",
+		segment: "receivables",
+	} as const;
+	const summary = calculatePortfolioSummary([position, position]);
+
+	assert.equal(calculatePositionValue(position), 0);
+	assert.equal(summary.totalValue, 0.01);
+	assert.equal(summary.positionsValue, 0.01);
+	assert.deepEqual(summary.allocation.byAsset, [
+		{ assetId: position.assetId, ticker: position.ticker, value: 0.01, percent: 100 },
+	]);
+	assert.deepEqual(summary.allocation.byRiskCategory.paper, { value: 0.01, percent: 100 });
+	assert.deepEqual(summary.allocation.bySegment.receivables, { value: 0.01, percent: 100 });
+});
+
+test("combines positions and cash before rounding the total and computing weights", () => {
+	const summary = calculatePortfolioSummary(
+		[
+			{
+				assetId: fixtureIds.roundingAsset,
+				ticker: fixtureTickers.rounding,
+				quantity: 1,
+				currentPrice: 0.0049,
+				riskCategory: "paper",
+			},
+		],
+		[{ id: fixtureIds.cashAccount, name: "Reserva sintética", balance: 0.0049, type: "CDB" }],
+	);
+
+	assert.equal(summary.totalValue, 0.01);
+	assert.equal(summary.positionsValue, 0);
+	assert.equal(summary.cashValue, 0);
+	assert.deepEqual(summary.allocation.byRiskCategory.paper, { value: 0, percent: 50 });
+	assert.deepEqual(summary.allocation.byRiskCategory.cash, { value: 0, percent: 50 });
+});
+
 test("rejects non-finite or negative numeric inputs", () => {
 	assert.throws(
 		() =>
