@@ -82,6 +82,21 @@ e-mail, `userId`, cookies, session tokens, raw auth payloads, and internal
 resource IDs that are not required for external analysis. Report history and UI
 remain separate future cuts.
 
+
+### Coverage of portfolio values
+
+Portfolio values are consolidated in the portfolio's base currency. When an
+open position has no price or no exchange rate, or when the report limits omit
+positions or accounts, `portfolio.valuation` reports `partial` and its reasons.
+`knownSubtotal` covers only comparable rows read for the snapshot. It is
+`null` when there is no known value. The whole-portfolio total and allocations
+are `null` while coverage is partial. Cash and position totals are shown only
+when their respective sections are complete. The counts of positions and cash
+accounts cover the whole portfolio, while priced and unpriced counts refer to
+the displayed positions. Positions in other currencies retain their native
+values and currency. The API leaves `estimatedDividends` at `null` until an
+estimate source is available.
+
 ## API History
 
 The API can persist generated snapshots without requiring UI:
