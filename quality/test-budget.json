@@ -12,7 +12,7 @@
 	"database": {
 		"files": 1,
 		"cases": 4,
-		"lines": 357
+		"lines": 370
 	},
 	"http": {
 		"files": 12,

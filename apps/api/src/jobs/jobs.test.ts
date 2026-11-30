@@ -86,7 +86,7 @@ function isRecord(payload: unknown): payload is Record<string, unknown> {
 	return Boolean(payload && typeof payload === "object" && !Array.isArray(payload));
 }
 
-test("queues each monthly cycle and report due check once per key in Postgres", async () => {
+test("queues each monthly cycle and report due check once per key in Postgres", async (t) => {
 	configureTestEnvironment();
 	const jobs = new JobsService(new JobsRepository());
 	const { prisma } = await import("../auth/prisma.client.js");
@@ -117,6 +117,20 @@ test("queues each monthly cycle and report due check once per key in Postgres", 
 			cycle,
 		);
 		assert.deepEqual((await queue.getJobById(jobNames.checkReportDue, reportJobId))?.data, report);
+
+		const events: string[] = [];
+		const capture = t.mock.method(console, "error", (message: unknown) =>
+			events.push(String(message)),
+		);
+		const serviceQueue = Reflect.get(jobs, "boss");
+		assert.ok(serviceQueue instanceof PgBoss);
+		serviceQueue.emit("error", new Error(`Falha sintética de conexão ${connectionString}`));
+		capture.mock.restore();
+		assert.equal(events.length, 1);
+		const log = JSON.parse(events[0] ?? "{}");
+		assert.equal(log.event, "pg_boss_error");
+		assert.ok(log.error.includes("[redacted-database-url]"));
+		assert.ok(!log.error.includes(connectionString));
 	} finally {
 		try {
 			if (cycleJobId) await queue.deleteJob(jobNames.createMonthlyContributionCycles, cycleJobId);
