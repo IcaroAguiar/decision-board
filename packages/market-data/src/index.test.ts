@@ -41,7 +41,6 @@ test("maps brapi quote responses into normalized quote snapshots", async () => {
 	const provider = new BrapiMarketDataProvider({
 		baseUrl: "https://example.test",
 		token: unitTestToken,
-		now: () => new Date("2026-05-17T12:05:00.000Z"),
 		fetch: async (input, init) => {
 			requests.push({
 				url: input.toString(),
@@ -97,17 +96,18 @@ test("keeps brapi token optional and supports multiple tickers", async () => {
 					{
 						symbol: "PETR4",
 						regularMarketPrice: 31.1,
+						regularMarketTime: "2026-05-17T12:10:00.000Z",
 						currency: "BRL",
 					},
 					{
 						symbol: "VALE3",
 						regularMarketPrice: 62.42,
+						regularMarketTime: "2026-05-17T12:10:00.000Z",
 						currency: "BRL",
 					},
 				],
 			});
 		},
-		now: () => new Date("2026-05-17T12:10:00.000Z"),
 	});
 
 	assert.deepEqual(
