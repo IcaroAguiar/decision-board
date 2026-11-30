@@ -7,6 +7,16 @@ credentials in fixtures, logs, screenshots, reports, or PR descriptions.
 The current post-Phase 4 evidence snapshot is maintained in
 [testability-status.md](testability-status.md).
 
+## Local verification
+
+Run `bash qa/verify.sh` before a push. It provisions PostgreSQL on a temporary
+loopback port, runs the suite and API smoke, and opens the compiled contribution
+workspace in Chromium. For browser setup, feature triggers, and evidence paths,
+see the [verification skill](../.agents/skills/verify-decision-board/SKILL.md).
+
+The essential CI job checks compilation and the suite budget against the base
+branch. The PostgreSQL suite, coverage and smoke also run in the opt-in Full CI.
+
 ## Test Levels
 
 Use the lightest command while iterating, then run the broader gate before a PR

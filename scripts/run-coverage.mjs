@@ -1,16 +1,9 @@
 #!/usr/bin/env node
 import { spawnSync } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	rmSync,
-	statSync,
-	writeFileSync,
-} from "node:fs";
+import { globSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { compiledTestFile, workspaceNodeTestGlobs } from "./test-files.mjs";
 
 const rootDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const coverageDirectory = join(rootDirectory, "coverage");
@@ -30,34 +23,8 @@ function run(command, args) {
 	}
 }
 
-function walk(directory) {
-	if (!existsSync(directory)) {
-		return [];
-	}
-
-	const entries = readdirSync(directory)
-		.map((entry) => join(directory, entry))
-		.sort();
-
-	return entries.flatMap((entry) => {
-		if (statSync(entry).isDirectory()) {
-			return walk(entry);
-		}
-
-		return [entry];
-	});
-}
-
 function findCompiledTestFiles() {
-	const roots = [join(rootDirectory, "apps", "api", "dist"), join(rootDirectory, "packages")];
-
-	return roots
-		.flatMap(walk)
-		.filter((file) => file.endsWith(".test.js"))
-		.filter((file) => file.includes(`${sep}dist${sep}`))
-		.filter((file) => !file.split(sep).includes("node_modules"))
-		.map((file) => relative(rootDirectory, file).split(sep).join("/"))
-		.sort();
+	return globSync(workspaceNodeTestGlobs, { cwd: rootDirectory }).sort().map(compiledTestFile);
 }
 
 function emptyMetric() {

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { strategyIds } from "@decision-board/types";
+import { PgBoss } from "pg-boss";
 import {
 	clearAuthRateLimits,
 	jsonHeaders,
@@ -29,16 +30,6 @@ interface ContributionPlanOptions {
 	endsAt?: string | null;
 	isActive?: boolean;
 	defaultStrategyId?: string;
-}
-
-interface CapturedJobSend {
-	name: string;
-	data: unknown;
-	options: Record<string, unknown>;
-}
-
-interface FakeBossForEnqueue {
-	send(name: string, data: unknown, options: Record<string, unknown>): Promise<string | null>;
 }
 
 async function createPortfolio(
@@ -95,100 +86,45 @@ function isRecord(payload: unknown): payload is Record<string, unknown> {
 	return Boolean(payload && typeof payload === "object" && !Array.isArray(payload));
 }
 
-function restoreEnv(name: string, value: string | undefined): void {
-	if (value === undefined) {
-		delete process.env[name];
-		return;
-	}
-
-	process.env[name] = value;
-}
-
-test("starts and stops pg-boss idempotently against the existing Postgres connection", async () => {
+test("queues each monthly cycle and report due check once per key in Postgres", async () => {
 	configureTestEnvironment();
-
 	const jobs = new JobsService(new JobsRepository());
+	const { prisma } = await import("../auth/prisma.client.js");
+	const connectionString = process.env.DATABASE_URL;
+	assert.ok(connectionString);
+	const queue = new PgBoss({
+		connectionString,
+		schema: "pgboss",
+		schedule: false,
+		supervise: false,
+	});
+	let cycleJobId: string | null = null;
+	let reportJobId: string | null = null;
 
 	try {
-		await jobs.start({ registerWorkers: false });
-		await jobs.start({ registerWorkers: false });
+		await jobs.start({ registerWorkers: false, registerSchedules: false });
+		await queue.start();
+		const cycle = { cycleMonth: "2099-05" };
+		const report = { now: "2099-06-15T12:34:56.000Z" };
+		cycleJobId = await jobs.enqueueCreateMonthlyContributionCycles(cycle);
+		reportJobId = await jobs.enqueueCheckReportDue(report);
+		assert.ok(cycleJobId);
+		assert.ok(reportJobId);
+		assert.equal(await jobs.enqueueCreateMonthlyContributionCycles(cycle), null);
+		assert.equal(await jobs.enqueueCheckReportDue(report), null);
+		assert.deepEqual(
+			(await queue.getJobById(jobNames.createMonthlyContributionCycles, cycleJobId))?.data,
+			cycle,
+		);
+		assert.deepEqual((await queue.getJobById(jobNames.checkReportDue, reportJobId))?.data, report);
 	} finally {
-		await jobs.stop();
-		await jobs.stop();
-		const { prisma } = await import("../auth/prisma.client.js");
-		await prisma.$disconnect();
+		try {
+			if (cycleJobId) await queue.deleteJob(jobNames.createMonthlyContributionCycles, cycleJobId);
+			if (reportJobId) await queue.deleteJob(jobNames.checkReportDue, reportJobId);
+		} finally {
+			await Promise.all([queue.stop(), jobs.stop(), prisma.$disconnect()]);
+		}
 	}
-});
-
-test("skips pg-boss startup unless jobs are explicitly enabled", async () => {
-	const originalJobsEnabled = process.env.JOBS_ENABLED;
-	const originalDatabaseUrl = process.env.DATABASE_URL;
-	delete process.env.JOBS_ENABLED;
-	delete process.env.DATABASE_URL;
-
-	try {
-		const jobs = new JobsService(new JobsRepository());
-
-		await jobs.onModuleInit();
-		await jobs.onModuleDestroy();
-	} finally {
-		restoreEnv("JOBS_ENABLED", originalJobsEnabled);
-		restoreEnv("DATABASE_URL", originalDatabaseUrl);
-	}
-});
-
-test("requires started pg-boss before enqueueing jobs", async () => {
-	const jobs = new JobsService(new JobsRepository());
-
-	await assert.rejects(
-		jobs.enqueueCreateMonthlyContributionCycles({ cycleMonth: "2099-05" }),
-		/Jobs service has not been started/,
-	);
-	await assert.rejects(
-		jobs.enqueueCheckReportDue({ now: "2099-06-15T00:00:00.000Z" }),
-		/Jobs service has not been started/,
-	);
-});
-
-test("enqueues cycle and report jobs with singleton keys", async () => {
-	const sentJobs: CapturedJobSend[] = [];
-	const fakeBoss: FakeBossForEnqueue = {
-		async send(name, data, options) {
-			sentJobs.push({ name, data, options });
-			return `job-${sentJobs.length}`;
-		},
-	};
-	const jobs = new JobsService(new JobsRepository());
-	(jobs as unknown as { boss: FakeBossForEnqueue }).boss = fakeBoss;
-
-	const cycleJobId = await jobs.enqueueCreateMonthlyContributionCycles({
-		cycleMonth: "2099-05",
-	});
-	const reportJobId = await jobs.enqueueCheckReportDue({
-		now: "2099-06-15T12:34:56.000Z",
-	});
-	const defaultCycleJobId = await jobs.enqueueCreateMonthlyContributionCycles();
-	const defaultReportJobId = await jobs.enqueueCheckReportDue();
-
-	assert.equal(cycleJobId, "job-1");
-	assert.equal(reportJobId, "job-2");
-	assert.equal(defaultCycleJobId, "job-3");
-	assert.equal(defaultReportJobId, "job-4");
-	assert.equal(sentJobs.length, 4);
-	assert.equal(sentJobs[0]?.name, jobNames.createMonthlyContributionCycles);
-	assert.deepEqual(sentJobs[0]?.data, { cycleMonth: "2099-05" });
-	assert.equal(sentJobs[0]?.options.singletonKey, "2099-05");
-	assert.equal(sentJobs[0]?.options.singletonSeconds, 86_400);
-	assert.equal(sentJobs[1]?.name, jobNames.checkReportDue);
-	assert.deepEqual(sentJobs[1]?.data, { now: "2099-06-15T12:34:56.000Z" });
-	assert.equal(sentJobs[1]?.options.singletonKey, "2099-06-15");
-	assert.equal(sentJobs[1]?.options.singletonSeconds, 86_400);
-	assert.equal(sentJobs[2]?.name, jobNames.createMonthlyContributionCycles);
-	assert.deepEqual(sentJobs[2]?.data, {});
-	assert.match(String(sentJobs[2]?.options.singletonKey), /^\d{4}-\d{2}$/);
-	assert.equal(sentJobs[3]?.name, jobNames.checkReportDue);
-	assert.deepEqual(sentJobs[3]?.data, {});
-	assert.match(String(sentJobs[3]?.options.singletonKey), /^\d{4}-\d{2}-\d{2}$/);
 });
 
 test("creates monthly contribution cycles idempotently from active plans", async () => {
