@@ -145,6 +145,16 @@ test("requires authentication and validates cash account DTOs", async () => {
 		});
 		assert.equal(oversizedBenchmark.status, 400);
 
+		for (const excessPrecision of [{ balance: "1.123456789" }, { benchmarkPercent: "1.12345" }]) {
+			const invalidDecimal = await fetch(`${baseUrl}/portfolios/${portfolio.id}/cash-accounts`, {
+				method: "POST",
+				headers: jsonHeaders(user),
+				body: JSON.stringify({ name: "Reserva", type: "CDB", balance: "100", ...excessPrecision }),
+			});
+			assert.equal(invalidDecimal.status, 400);
+			await invalidDecimal.arrayBuffer();
+		}
+
 		const invalidPortfolioId = await fetch(`${baseUrl}/portfolios/not-a-uuid/cash-accounts`, {
 			headers: jsonHeaders(user),
 		});

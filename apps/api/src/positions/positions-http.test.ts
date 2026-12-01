@@ -172,6 +172,19 @@ test("requires authentication and validates position DTOs", async () => {
 		});
 		assert.equal(oversizedManualPrice.status, 400);
 
+		for (const excessPrecision of [
+			{ quantity: "1.123456789" },
+			{ manualCurrentPrice: "1.123456789" },
+		]) {
+			const invalidDecimal = await fetch(`${baseUrl}/portfolios/${portfolio.id}/positions`, {
+				method: "POST",
+				headers: jsonHeaders(user),
+				body: JSON.stringify({ assetId: asset.id, quantity: "1", ...excessPrecision }),
+			});
+			assert.equal(invalidDecimal.status, 400);
+			await invalidDecimal.arrayBuffer();
+		}
+
 		const invalidPortfolioId = await fetch(`${baseUrl}/portfolios/not-a-uuid/positions`, {
 			headers: {
 				cookie: user.cookieHeader,
@@ -238,6 +251,14 @@ test("scopes positions by user and calculates value from manual price", async ()
 		});
 		assert.equal(createInOtherPortfolio.status, 404);
 
+		const createWithMissingAsset = await fetch(`${baseUrl}/portfolios/${portfolioA.id}/positions`, {
+			method: "POST",
+			headers: jsonHeaders(userA),
+			body: JSON.stringify({ assetId: randomUUID(), quantity: "1" }),
+		});
+		assert.equal(createWithMissingAsset.status, 404);
+		await createWithMissingAsset.arrayBuffer();
+
 		const listOwn = await fetch(`${baseUrl}/portfolios/${portfolioA.id}/positions`, {
 			headers: {
 				cookie: userA.cookieHeader,
@@ -278,6 +299,18 @@ test("scopes positions by user and calculates value from manual price", async ()
 		assert.equal(updatedPosition.quantity, "2");
 		assert.equal(updatedPosition.currentPrice, "11.25");
 		assert.equal(updatedPosition.totalValue, "22.5");
+
+		const clearOptionalValues = await fetch(`${baseUrl}/positions/${createdPosition.id}`, {
+			method: "PATCH",
+			headers: jsonHeaders(userA),
+			body: JSON.stringify({ averagePrice: null, manualCurrentPrice: null, notes: null }),
+		});
+		assert.equal(clearOptionalValues.status, 200);
+		const positionWithoutPrice = assertPositionPayload(await readJson(clearOptionalValues));
+		assert.equal(positionWithoutPrice.averagePrice, null);
+		assert.equal(positionWithoutPrice.currentPrice, null);
+		assert.equal(positionWithoutPrice.totalValue, null);
+		assert.equal(positionWithoutPrice.notes, null);
 	} finally {
 		await prisma.user.deleteMany({ where: { email: { in: [userA.email, userB.email] } } });
 		await prisma.asset.deleteMany({ where: { id: asset.id } });

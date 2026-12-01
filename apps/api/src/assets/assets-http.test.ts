@@ -223,18 +223,28 @@ test("searches global assets and keeps user overrides isolated", async () => {
 		assert.notEqual(usdAsset.id, createdAsset.id);
 		assert.equal(usdAsset.currency, "USD");
 
-		const search = await fetch(
-			`${baseUrl}/assets?ticker=${ticker.slice(0, 5).toLowerCase()}&limit=10`,
-			{
-				headers: {
-					cookie: userA.cookieHeader,
-				},
-			},
-		);
+		await prisma.asset.update({ where: { id: usdAsset.id }, data: { isActive: false } });
+		const search = await fetch(`${baseUrl}/assets?ticker=${ticker.toLowerCase()}&limit=10`, {
+			headers: jsonHeaders(userA),
+		});
 		assert.equal(search.status, 200);
-		assert.ok(
-			assertAssetListPayload(await readJson(search)).some((asset) => asset.id === createdAsset.id),
+		const assets = assertAssetListPayload(await readJson(search));
+		assert.deepEqual(
+			assets.map(({ id, effectiveName }) => ({ id, effectiveName })),
+			[{ id: createdAsset.id, effectiveName: "Decision Board Recebiveis" }],
 		);
+
+		const missingAsset = `${baseUrl}/assets/${randomUUID()}`;
+		const missingDetail = await fetch(missingAsset, { headers: jsonHeaders(userA) });
+		assert.equal(missingDetail.status, 404);
+		await missingDetail.arrayBuffer();
+		const missingOverride = await fetch(`${missingAsset}/override`, {
+			method: "PATCH",
+			headers: jsonHeaders(userA),
+			body: JSON.stringify({ customName: "Missing asset" }),
+		});
+		assert.equal(missingOverride.status, 404);
+		await missingOverride.arrayBuffer();
 
 		const overrideA = await fetch(`${baseUrl}/assets/${createdAsset.id}/override`, {
 			method: "PATCH",
