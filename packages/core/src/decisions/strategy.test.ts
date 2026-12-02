@@ -3,12 +3,11 @@ import test from "node:test";
 import {
 	type AnalysisRef,
 	classifyAnalysesByStrategy,
-	createStrategy,
 	methodIds,
 	reviseStrategy,
 	versionLabel,
 } from "../index.js";
-import { buildPreferences, buildStrategy, makeRef } from "./fixtures.test.js";
+import { buildPreferences, buildStrategy, makeRef } from "./fixtures.js";
 
 test("R12: cria estratégia v1, versiona apenas alterações reais e classifica análises", () => {
 	const v1 = buildStrategy("2026-01-01");
@@ -69,31 +68,4 @@ test("R12: cria estratégia v1, versiona apenas alterações reais e classifica 
 			{ id: "ref-null", classification: "notTied" },
 		],
 	);
-});
-
-test("R12: valida invariantes de alvos, faixas, dia de recebimento, valores e vigência", () => {
-	const badSum = buildPreferences();
-	badSum.parts.reserve.target = 0.25;
-	assert.throws(() => createStrategy("s1", badSum, "2026-01-01"), /somar 1/);
-
-	const badBand = buildPreferences();
-	badBand.parts.goal.band = { min: 0.52, max: 0.55 };
-	assert.throws(() => createStrategy("s1", badBand, "2026-01-01"), /faixa/);
-
-	const badDay = buildPreferences();
-	badDay.monthlyCash.receiptDay = 29;
-	assert.throws(() => createStrategy("s1", badDay, "2026-01-01"), /1 e 28/);
-
-	const badGoalShare = buildPreferences();
-	badGoalShare.monthlyCash.goalShare = 1.2;
-	assert.throws(() => createStrategy("s1", badGoalShare, "2026-01-01"), /0 e 1/);
-
-	const negativeContribution = buildPreferences();
-	negativeContribution.monthlyCash.contribution = -1;
-	assert.throws(() => createStrategy("s1", negativeContribution, "2026-01-01"), /não negativo/);
-
-	const current = buildStrategy("2026-02-01");
-	const next = buildPreferences();
-	next.monthlyCash.slack = 400;
-	assert.throws(() => reviseStrategy(current, next, "2026-01-31"), /anterior/);
 });

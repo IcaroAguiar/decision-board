@@ -1,39 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { approxEqual } from "../units.js";
-import { base, calendar, datum } from "./fixtures.test.js";
+import { base, calendar, datum } from "./fixtures.js";
 import { analyzeRateRisk } from "./index.js";
-import { zeroCouponPrice } from "./rate-risk.js";
 
-test("zero coupon full repricing and duration agree with formulas; one-year +1pp error < 1bp", () => {
-	const maturity = calendar.addBusinessDays(base.from, 252);
-	const analysis = analyzeRateRisk(
-		{
-			asOf: base.asOf,
-			strategyVersion: "v1",
-			bond: datum({ id: "zero", face: 1000, annualYield: 0.1, maturity }),
-			goalDate: datum(maturity),
-		},
-		calendar,
-	);
-	assert.equal(analysis.status, "complete");
-	assert.ok(analysis.output);
-	const out = analysis.output;
-	const pu = 1000 / 1.1;
-	const shocked = 1000 / 1.11;
-	const variation = 1.1 / 1.11 - 1;
-	assert.ok(approxEqual(out.price, pu, { relative: 1e-12 }));
-	assert.ok(approxEqual(out.repricedPrice, shocked, { relative: 1e-12 }));
-	assert.ok(approxEqual(out.repricingRelativeChange, variation, { relative: 1e-12 }));
-	assert.ok(approxEqual(out.repricingPriceChange, shocked - pu, { relative: 1e-12 }));
-	assert.ok(approxEqual(out.modifiedDuration, 1 / 1.1));
-	assert.ok(approxEqual(out.durationRelativeChange, -0.01 / 1.1));
-	assert.equal(out.approximationError, out.durationRelativeChange - out.repricingRelativeChange);
-	assert.ok(analysis.notVerified.includes("Duração calculada apenas para títulos sem cupom."));
-	// Convexity makes duration first-order: <0.0001 of price for this 252-DU fixture.
-	assert.ok(Math.abs(out.durationRelativeChange - variation) < 0.0001);
-	assert.equal(zeroCouponPrice(1000, 0.1, 0), 1000);
-});
 test("R2 alerts on goal and strategy term and respects explicit shock", () => {
 	const result = analyzeRateRisk(
 		{

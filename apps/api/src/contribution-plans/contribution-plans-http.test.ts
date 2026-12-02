@@ -314,6 +314,30 @@ test("scopes contribution plans by user and lists active plans with next cycle",
 		});
 		assert.equal(updateOther.status, 404);
 
+		const unrelatedPortfolio = await createPortfolio(baseUrl, userA, "Outra carteira");
+		const unrelatedCash = await createCashAccount(
+			baseUrl,
+			userA,
+			unrelatedPortfolio.id,
+			"Outro caixa",
+		);
+		for (const cashAccountId of [cashAccountB.id, unrelatedCash.id]) {
+			const changeCash = await fetch(`${baseUrl}/contribution-plans/${createdPlan.id}`, {
+				method: "PATCH",
+				headers: jsonHeaders(userA),
+				body: JSON.stringify({ cashAccountId }),
+			});
+			assert.equal(changeCash.status, 404);
+			await changeCash.arrayBuffer();
+		}
+		const invalidDate = await fetch(`${baseUrl}/contribution-plans/${createdPlan.id}`, {
+			method: "PATCH",
+			headers: jsonHeaders(userA),
+			body: JSON.stringify({ startsAt: "2100-01-01" }),
+		});
+		assert.equal(invalidDate.status, 400);
+		await invalidDate.arrayBuffer();
+
 		const deactivate = await fetch(`${baseUrl}/contribution-plans/${createdPlan.id}`, {
 			method: "PATCH",
 			headers: jsonHeaders(userA),
@@ -325,6 +349,8 @@ test("scopes contribution plans by user and lists active plans with next cycle",
 		assert.equal(deactivate.status, 200);
 		assert.equal(deactivatedPlan.isActive, false);
 		assert.equal(deactivatedPlan.nextCycleDate, null);
+		assert.equal(deactivatedPlan.startsAt, "2099-01-01");
+		assert.equal(deactivatedPlan.cashAccountId, cashAccountA.id);
 
 		const listActiveAfterDeactivate = await fetch(
 			`${baseUrl}/portfolios/${portfolioA.id}/contribution-plans`,

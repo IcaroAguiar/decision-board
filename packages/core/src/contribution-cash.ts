@@ -1,3 +1,5 @@
+import { decimalParts } from "./decimal-money.js";
+
 /** Tracks whole-lot costs in decimal units derived from the input numbers' decimal spelling. */
 export function createContributionBudget(
 	contributionAmount: number,
@@ -52,14 +54,5 @@ export function createContributionBudget(
 			investedAmount: toAmount(contribution - remainingUnits),
 			remainingCash,
 		}),
-	};
-}
-
-function decimalParts(amount: number): { coefficient: bigint; exponent: number } {
-	const [decimal = "", scientificExponent = "0"] = amount.toString().split("e");
-	const [whole = "", fraction = ""] = decimal.split(".");
-	return {
-		coefficient: BigInt(whole + fraction),
-		exponent: Number(scientificExponent) - fraction.length,
 	};
 }

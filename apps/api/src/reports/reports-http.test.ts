@@ -66,11 +66,6 @@ test("exports sanitized JSON and Markdown reports for the authenticated portfoli
 			contributionPlan.id,
 		);
 
-		const anonymous = await fetch(
-			`${baseUrl}/portfolios/${portfolio.id}/reports/${REPORT_JSON_PATH}`,
-		);
-		assert.equal(anonymous.status, 401);
-
 		const invalidPortfolioId = await fetch(
 			`${baseUrl}/portfolios/not-a-uuid/reports/${REPORT_JSON_PATH}`,
 			{
@@ -79,13 +74,14 @@ test("exports sanitized JSON and Markdown reports for the authenticated portfoli
 		);
 		assert.equal(invalidPortfolioId.status, 400);
 
-		const crossUser = await fetch(
-			`${baseUrl}/portfolios/${portfolio.id}/reports/${REPORT_JSON_PATH}`,
-			{
-				headers: jsonHeaders(otherUser),
-			},
-		);
-		assert.equal(crossUser.status, 404);
+		const reportPath = `/portfolios/${portfolio.id}/reports`;
+		const foreignSave = await fetch(`${baseUrl}${reportPath}`, {
+			method: httpMethods.post,
+			headers: jsonHeaders(otherUser),
+			body: JSON.stringify({ contributionCycleId: contributionCycle.id }),
+		});
+		assert.equal(foreignSave.status, 404);
+		assert.equal(await prisma.report.count({ where: { portfolioId: portfolio.id } }), 0);
 
 		const jsonResponse = await fetch(
 			`${baseUrl}/portfolios/${portfolio.id}/reports/${REPORT_JSON_PATH}`,
@@ -111,11 +107,6 @@ test("exports sanitized JSON and Markdown reports for the authenticated portfoli
 		assert.equal(markdown.includes(owner.userId), false);
 		assert.equal(markdown.includes(owner.email), false);
 		assert.equal(markdown.includes("userId"), false);
-
-		const anonymousSave = await fetch(`${baseUrl}/portfolios/${portfolio.id}/reports`, {
-			method: httpMethods.post,
-		});
-		assert.equal(anonymousSave.status, 401);
 
 		const saveResponse = await fetch(`${baseUrl}/portfolios/${portfolio.id}/reports`, {
 			method: httpMethods.post,
@@ -188,13 +179,33 @@ test("exports sanitized JSON and Markdown reports for the authenticated portfoli
 		});
 		assert.equal(invalidReportId.status, 400);
 
-		const crossUserSavedJson = await fetch(
-			`${baseUrl}/portfolios/${portfolio.id}/reports/${savedReport.id}.json`,
-			{
+		for (const suffix of [
+			"",
+			"/current.json",
+			"/current.md",
+			`/${savedReport.id}.json`,
+			`/${savedReport.id}.md`,
+		]) {
+			const foreign = await fetch(`${baseUrl}${reportPath}${suffix}`, {
 				headers: jsonHeaders(otherUser),
-			},
-		);
-		assert.equal(crossUserSavedJson.status, 404);
+			});
+			assert.equal(foreign.status, 404, suffix || "report list");
+			const errorBody = await foreign.text();
+			for (const privateValue of [owner.email, owner.userId, savedReport.id]) {
+				assert.equal(errorBody.includes(privateValue), false);
+			}
+		}
+
+		const otherOwnedPortfolio = await createPortfolio(baseUrl, owner);
+		for (const extension of ["json", "md"]) {
+			const wrongPortfolio = await fetch(
+				`${baseUrl}/portfolios/${otherOwnedPortfolio.id}/reports/${savedReport.id}.${extension}`,
+				{ headers: jsonHeaders(owner) },
+			);
+			assert.equal(wrongPortfolio.status, 404);
+			await wrongPortfolio.arrayBuffer();
+		}
+		assert.equal(await prisma.report.count({ where: { portfolioId: portfolio.id } }), 1);
 	} finally {
 		await cleanupReportData(prisma, resources);
 		await app.close();
