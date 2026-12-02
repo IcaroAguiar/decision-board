@@ -120,8 +120,51 @@ test("rounds a fractional position and its informed monthly dividend to cents", 
 				assert.equal(summary.estimatedDividends.annual, (dividendCents * 12) / 100);
 			},
 		),
-		{ examples: [[3, 100, 105]] },
+		{
+			examples: [
+				[3, 100, 105],
+				[5, 23, 0],
+			],
+		},
 	);
+
+	for (const [currentPrice, expected] of [
+		[10.07499999, 10.07],
+		[10.075, 10.08],
+		[10.07500001, 10.08],
+		[0.005, 0.01],
+		[0, 0],
+		[Number.MIN_VALUE, 0],
+		[999_999_999_999.99, 999_999_999_999.99],
+	] as const) {
+		const position = { ...paper, currentPrice };
+		assert.equal(calculatePositionValue(position), expected);
+		assert.equal(calculatePortfolioSummary([position]).totalValue, expected);
+	}
+
+	const fractional = { ...paper, currentPrice: 0.0049 };
+	const combinedPositions = calculatePortfolioSummary([fractional, fractional]);
+	assert.equal(calculatePositionValue(fractional), 0);
+	assert.equal(combinedPositions.totalValue, 0.01);
+	assert.equal(combinedPositions.allocation.byAsset[0]?.value, 0.01);
+	assert.equal(combinedPositions.allocation.bySegment.receivables?.value, 0.01);
+	assert.equal(
+		calculatePortfolioSummary([
+			{ ...paper, currentPrice: 0.09 },
+			{ ...paper, currentPrice: 0.025 },
+		]).totalValue,
+		0.12,
+	);
+
+	const combinedWithCash = calculatePortfolioSummary(
+		[fractional],
+		[{ id: "reserve", name: "Reserva", balance: 0.0049, type: "CDB" }],
+	);
+	assert.equal(combinedWithCash.totalValue, 0.01);
+	assert.equal(combinedWithCash.positionsValue, 0);
+	assert.equal(combinedWithCash.cashValue, 0);
+	assert.deepEqual(combinedWithCash.allocation.byRiskCategory.paper, { value: 0, percent: 50 });
+	assert.deepEqual(combinedWithCash.allocation.byRiskCategory.cash, { value: 0, percent: 50 });
 });
 
 test("rejects invalid amounts and cannot merge inconsistent tickers", () => {

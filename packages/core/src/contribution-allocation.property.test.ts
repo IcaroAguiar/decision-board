@@ -105,6 +105,45 @@ test("affordable lots conserve the budget at mill precision, including exact exh
 			],
 		},
 	);
+
+	const exact = simulateContributionAllocation(
+		fixture({ contributionAmount: 0.3, candidates: [candidate({ currentPrice: 0.1 })] }),
+	);
+	assert.equal(exact.planItems[0]?.estimatedValue, 0.3);
+	assert.equal(exact.postAllocation.byPart.goal, 1);
+
+	const unaffordable = simulateContributionAllocation(
+		fixture({
+			contributionAmount: 1,
+			candidates: [candidate({ currentPrice: 1.0000000000000002 })],
+		}),
+	);
+	assert.deepEqual(unaffordable.planItems, []);
+	assert.equal(unaffordable.remainingCash, 1);
+
+	const tinyRemainder = simulateContributionAllocation(
+		fixture({ contributionAmount: 1, candidates: [candidate({ currentPrice: 0.9999999999995 })] }),
+	);
+	assert.equal(tinyRemainder.investedAmount, 0.9999999999995);
+	assert.equal(tinyRemainder.remainingCash, 0.0000000000005);
+	assert.equal(tinyRemainder.postAllocation.cash, 0.0000000000005);
+	assert.ok(codes(tinyRemainder).includes("cash_unallocated"));
+
+	for (const [minimum, price] of [
+		[0.9, 0.3],
+		[9e-16, 3e-16],
+	] as const) {
+		const result = simulateContributionAllocation(
+			fixture({
+				contributionAmount: minimum,
+				minOperationValue: minimum,
+				candidates: [candidate({ currentPrice: price, lotSize: 3 })],
+			}),
+		);
+		assert.equal(result.planItems[0]?.quantity, 3);
+		assert.equal(result.planItems[0]?.estimatedValue, minimum);
+		assert.equal(result.remainingCash, 0);
+	}
 });
 
 test("concentration limits cap lots by asset, class, custodian and issuer", () => {

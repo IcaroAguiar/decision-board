@@ -1,3 +1,4 @@
+import { createContributionBudget } from "./contribution-cash.js";
 import { approxEqual, type PortfolioPart } from "./units.js";
 
 export type ContributionCandidateMetric =
@@ -328,25 +329,23 @@ function allocateWholeLots(
 	eligible: Candidate[],
 	findings: SimulationAuditFinding[],
 	finalTotal: number,
-): number {
-	let remainingCash = engine.contribution;
+) {
+	const budget = createContributionBudget(
+		engine.contribution,
+		engine.minimum,
+		eligible.map(({ input }) => input.currentPrice),
+	);
+	const candidates = eligible.map((candidate) => ({
+		candidate,
+		lot: budget.lot(candidate.input.currentPrice, candidate.input.lotSize ?? 1),
+	}));
 	const limitRecorded = new Set<string>();
-	while (remainingCash > 0) {
-		const options = eligible
-			.flatMap((candidate) => {
-				const lot = candidate.input.lotSize ?? 1;
-				// O primeiro bloco reúne lotes inteiros suficientes para o mínimo por operação.
-				const quantity =
-					candidate.quantity === 0
-						? lot * Math.max(1, Math.ceil(engine.minimum / (lot * candidate.input.currentPrice)))
-						: lot;
-				const value = quantity * candidate.input.currentPrice;
-				if (
-					!Number.isSafeInteger(quantity) ||
-					value <= 0 ||
-					(value > remainingCash && !approxEqual(value, remainingCash))
-				)
-					return [];
+	while (budget.hasCash()) {
+		const options = candidates
+			.flatMap(({ candidate, lot }) => {
+				const quoted = lot.quote(candidate.quantity);
+				if (!quoted) return [];
+				const { value } = quoted;
 				if (
 					engine.limits.some(
 						(limit) =>
@@ -389,7 +388,7 @@ function allocateWholeLots(
 					);
 				}, 0);
 				if (candidate.targets.length && improvement <= 0) return [];
-				return [{ candidate, quantity, value, improvement }];
+				return [{ candidate, lot, ...quoted, improvement }];
 			})
 			.sort(
 				(left, right) =>
@@ -401,19 +400,14 @@ function allocateWholeLots(
 			);
 		const next = options[0];
 		if (!next) break;
+		budget.spend(next.cost);
 		next.candidate.quantity += next.quantity;
-		next.candidate.invested += next.value;
-		const updated = remainingCash - next.value;
-		if (updated === remainingCash)
-			throw new Error("Lote abaixo da precisão numérica do orçamento.");
-		// Lote que esgota o orçamento deixa só resíduo de ponto flutuante, não caixa.
-		remainingCash =
-			updated < 0 || approxEqual(updated, 0, { absolute: engine.contribution * 1e-12 })
-				? 0
-				: updated;
-		for (const key of next.candidate.buckets) add(engine.values, key, next.value);
+		const invested = next.lot.totalValue(next.candidate.quantity);
+		for (const key of next.candidate.buckets)
+			add(engine.values, key, invested - next.candidate.invested);
+		next.candidate.invested = invested;
 	}
-	return remainingCash;
+	return budget.summary();
 }
 
 /** Cenário de lotes inteiros com pesos e limites em frações decimais. */
@@ -436,7 +430,12 @@ export function simulateContributionAllocation(
 	if (!Number.isFinite(finalTotal)) throw new Error("Total fora do intervalo finito.");
 	const findings: SimulationAuditFinding[] = [];
 	const eligible = selectEligibleCandidates(engine, findings);
-	const remainingCash = allocateWholeLots(engine, eligible, findings, finalTotal);
+	const { investedAmount, remainingCash } = allocateWholeLots(
+		engine,
+		eligible,
+		findings,
+		finalTotal,
+	);
 	if (remainingCash > 0)
 		findings.push({
 			code: "cash_unallocated",
@@ -455,7 +454,7 @@ export function simulateContributionAllocation(
 		);
 	return {
 		contributionAmount: engine.contribution,
-		investedAmount: engine.contribution - remainingCash,
+		investedAmount,
 		remainingCash,
 		planItems: eligible
 			.filter((candidate) => candidate.quantity > 0)

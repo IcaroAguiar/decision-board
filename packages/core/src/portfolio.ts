@@ -3,6 +3,15 @@ import type {
 	PortfolioPositionInput,
 	RiskCategory,
 } from "@decision-board/types";
+import {
+	addMoney,
+	type DecimalMoney,
+	decimalParts,
+	multiplyMoney,
+	percentOfMoney,
+	roundMoney,
+	zeroMoney,
+} from "./decimal-money.js";
 
 export interface AllocationBucket {
 	value: number;
@@ -41,38 +50,41 @@ export interface PortfolioSummary {
 const riskCategories: RiskCategory[] = ["brick", "paper", "hybrid", "cash", "other"];
 const cashSegment = "cash";
 const unclassifiedSegment = "unclassified";
-const moneyScale = 100;
-const percentScale = 100;
-const percentRoundingScale = 100;
 
 export function calculatePositionValue(position: PortfolioPositionInput): number {
+	return roundMoney(positionValue(position));
+}
+
+function positionValue(position: PortfolioPositionInput): DecimalMoney {
 	assertFiniteNonNegative(position.quantity, "position.quantity");
 	assertFiniteNonNegative(position.currentPrice, "position.currentPrice");
 
-	return roundMoney(position.quantity * position.currentPrice);
+	return multiplyMoney(decimalParts(position.quantity), decimalParts(position.currentPrice));
 }
 
+/** Computes weights from unrounded values and returns each monetary bucket in cents. */
 export function calculateAllocation(
 	positions: PortfolioPositionInput[],
 	cashAccounts: PortfolioCashAccountInput[] = [],
 ): PortfolioAllocation {
-	const positionsValue = positions.reduce(
-		(total, position) => total + calculatePositionValue(position),
-		0,
-	);
-	const cashValue = calculateCashValue(cashAccounts);
-	const totalValue = roundMoney(positionsValue + cashValue);
-	const byRiskCategory = createEmptyRiskAllocation();
-	const segmentValues = new Map<string, number>();
-	const assetValues = new Map<string, { assetId: string; ticker: string; value: number }>();
+	return aggregatePortfolio(positions, cashAccounts).allocation;
+}
+
+function aggregatePortfolio(
+	positions: PortfolioPositionInput[],
+	cashAccounts: PortfolioCashAccountInput[],
+) {
+	let positionsValue = zeroMoney;
+	const riskValues = new Map<RiskCategory, DecimalMoney>();
+	const segmentValues = new Map<string, DecimalMoney>();
+	const assetValues = new Map<string, { assetId: string; ticker: string; value: DecimalMoney }>();
 
 	for (const position of positions) {
-		const value = calculatePositionValue(position);
-		byRiskCategory[position.riskCategory].value = roundMoney(
-			byRiskCategory[position.riskCategory].value + value,
-		);
+		const value = positionValue(position);
+		positionsValue = addMoney(positionsValue, value);
+		addToBucket(riskValues, position.riskCategory, value);
 		const segment = normalizedSegment(position.segment);
-		segmentValues.set(segment, roundMoney((segmentValues.get(segment) ?? 0) + value));
+		addToBucket(segmentValues, segment, value);
 
 		const existingAsset = assetValues.get(position.assetId);
 		if (existingAsset) {
@@ -80,7 +92,7 @@ export function calculateAllocation(
 				throw new Error("position.ticker must be stable for the same assetId");
 			}
 
-			existingAsset.value = roundMoney(existingAsset.value + value);
+			existingAsset.value = addMoney(existingAsset.value, value);
 		} else {
 			assetValues.set(position.assetId, {
 				assetId: position.assetId,
@@ -90,44 +102,46 @@ export function calculateAllocation(
 		}
 	}
 
+	const cashValue = calculateCashValue(cashAccounts);
+	const totalValue = addMoney(positionsValue, cashValue);
 	const byAsset = [...assetValues.values()]
 		.map((asset) => ({
 			...asset,
-			percent: percentOf(asset.value, totalValue),
+			...allocationBucket(asset.value, totalValue),
 		}))
 		.sort(compareAssetAllocation);
 
-	if (cashValue > 0) {
-		byRiskCategory.cash.value = roundMoney(byRiskCategory.cash.value + cashValue);
-		segmentValues.set(cashSegment, roundMoney((segmentValues.get(cashSegment) ?? 0) + cashValue));
+	if (cashValue.coefficient > 0n) {
+		addToBucket(riskValues, "cash", cashValue);
+		addToBucket(segmentValues, cashSegment, cashValue);
 	}
 
-	for (const category of riskCategories) {
-		byRiskCategory[category].percent = percentOf(byRiskCategory[category].value, totalValue);
-	}
+	const byRiskCategory = Object.fromEntries(
+		riskCategories.map((category) => [
+			category,
+			allocationBucket(riskValues.get(category) ?? zeroMoney, totalValue),
+		]),
+	) as Record<RiskCategory, AllocationBucket>;
 
 	const bySegment = Object.fromEntries(
 		[...segmentValues.entries()]
 			.sort(([left], [right]) => left.localeCompare(right))
-			.map(([segment, value]) => [
-				segment,
-				{
-					value,
-					percent: percentOf(value, totalValue),
-				},
-			]),
+			.map(([segment, value]) => [segment, allocationBucket(value, totalValue)]),
 	);
 
 	return {
-		byAsset,
-		byRiskCategory,
-		bySegment,
+		positionsValue,
+		cashValue,
+		totalValue,
+		allocation: { byAsset, byRiskCategory, bySegment },
 	};
 }
 
 export function calculateEstimatedDividends(
 	positions: PortfolioPositionInput[],
-	totalValue = positions.reduce((total, position) => total + calculatePositionValue(position), 0),
+	totalValue = roundMoney(
+		positions.reduce((total, position) => addMoney(total, positionValue(position)), zeroMoney),
+	),
 ): EstimatedDividends {
 	assertFiniteNonNegative(totalValue, "totalValue");
 
@@ -136,39 +150,38 @@ export function calculateEstimatedDividends(
 			const estimatedMonthlyDividend = position.estimatedMonthlyDividend ?? 0;
 			assertFiniteNonNegative(estimatedMonthlyDividend, "position.estimatedMonthlyDividend");
 
-			return total + estimatedMonthlyDividend;
-		}, 0),
+			return addMoney(total, decimalParts(estimatedMonthlyDividend));
+		}, zeroMoney),
 	);
-	const annual = roundMoney(monthly * 12);
+	const annual = roundMoney(multiplyMoney(decimalParts(monthly), decimalParts(12)));
+	const roundedTotal = decimalParts(roundMoney(decimalParts(totalValue)));
 
 	return {
 		monthly,
 		annual,
-		monthlyYieldPercent: percentOf(monthly, roundMoney(totalValue)),
-		annualYieldPercent: percentOf(annual, roundMoney(totalValue)),
+		monthlyYieldPercent: percentOfMoney(decimalParts(monthly), roundedTotal),
+		annualYieldPercent: percentOfMoney(decimalParts(annual), roundedTotal),
 	};
 }
 
+/** Combines full-precision positions and cash before rounding the returned totals. */
 export function calculatePortfolioSummary(
 	positions: PortfolioPositionInput[],
 	cashAccounts: PortfolioCashAccountInput[] = [],
 ): PortfolioSummary {
-	const positionsValue = positions.reduce(
-		(total, position) => total + calculatePositionValue(position),
-		0,
+	const { positionsValue, cashValue, totalValue, allocation } = aggregatePortfolio(
+		positions,
+		cashAccounts,
 	);
-	const cashValue = calculateCashValue(cashAccounts);
-	const totalValue = roundMoney(positionsValue + cashValue);
-	const allocation = calculateAllocation(positions, cashAccounts);
 	const allocationByRiskCategory = Object.fromEntries(
 		riskCategories.map((category) => [category, allocation.byRiskCategory[category].value]),
 	) as Record<RiskCategory, number>;
-	const estimatedDividends = calculateEstimatedDividends(positions, totalValue);
+	const estimatedDividends = calculateEstimatedDividends(positions, roundMoney(totalValue));
 
 	return {
-		totalValue,
+		totalValue: roundMoney(totalValue),
 		positionsValue: roundMoney(positionsValue),
-		cashValue,
+		cashValue: roundMoney(cashValue),
 		assetCount: positions.length,
 		cashAccountCount: cashAccounts.length,
 		allocationByRiskCategory,
@@ -177,47 +190,28 @@ export function calculatePortfolioSummary(
 	};
 }
 
-function createEmptyRiskAllocation(): Record<RiskCategory, AllocationBucket> {
-	return Object.fromEntries(
-		riskCategories.map((category) => [
-			category,
-			{
-				value: 0,
-				percent: 0,
-			},
-		]),
-	) as Record<RiskCategory, AllocationBucket>;
+function addToBucket<Key>(buckets: Map<Key, DecimalMoney>, key: Key, amount: DecimalMoney): void {
+	buckets.set(key, addMoney(buckets.get(key) ?? zeroMoney, amount));
 }
 
-function calculateCashValue(cashAccounts: PortfolioCashAccountInput[]): number {
-	return roundMoney(
-		cashAccounts.reduce((total, account) => {
-			assertFiniteNonNegative(account.balance, "cashAccount.balance");
+function allocationBucket(value: DecimalMoney, total: DecimalMoney): AllocationBucket {
+	return {
+		value: roundMoney(value),
+		percent: percentOfMoney(value, total),
+	};
+}
 
-			return total + account.balance;
-		}, 0),
-	);
+function calculateCashValue(cashAccounts: PortfolioCashAccountInput[]): DecimalMoney {
+	return cashAccounts.reduce((total, account) => {
+		assertFiniteNonNegative(account.balance, "cashAccount.balance");
+
+		return addMoney(total, decimalParts(account.balance));
+	}, zeroMoney);
 }
 
 function normalizedSegment(segment: string | undefined): string {
 	const normalized = segment?.trim();
 	return normalized ? normalized : unclassifiedSegment;
-}
-
-function percentOf(value: number, totalValue: number): number {
-	if (totalValue <= 0) {
-		return 0;
-	}
-
-	return roundPercent((value / totalValue) * percentScale);
-}
-
-function roundMoney(value: number): number {
-	return Math.round((value + Number.EPSILON) * moneyScale) / moneyScale;
-}
-
-function roundPercent(value: number): number {
-	return Math.round((value + Number.EPSILON) * percentRoundingScale) / percentRoundingScale;
 }
 
 function assertFiniteNonNegative(value: number, field: string): void {

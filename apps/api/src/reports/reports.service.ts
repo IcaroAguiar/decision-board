@@ -1,4 +1,4 @@
-import { calculatePortfolioSummary } from "@decision-board/core";
+import { calculatePortfolioSummary, calculatePositionValue } from "@decision-board/core";
 import {
 	generateJsonReport,
 	generateMarkdownReport,
@@ -36,7 +36,6 @@ import type {
 import { createSavedReportResultStatuses, ReportsRepository } from "./reports.repository.js";
 
 const REPORT_SCHEMA_VERSION = "1.0";
-const MONEY_SCALE = 100;
 const DATE_ONLY_LENGTH = 10;
 const CYCLE_MONTH_LENGTH = 7;
 
@@ -279,6 +278,17 @@ function toReportPositionProjection(position: ReportPositionData): ReportPositio
 	const currentPrice = decimalToNullableNumber(position.manualCurrentPrice);
 	const riskCategory = toRiskCategory(override?.customRiskCategory ?? position.asset.riskCategory);
 	const segment = override?.customSegment ?? position.asset.segment;
+	const calculationInput =
+		currentPrice === null
+			? null
+			: {
+					assetId: position.asset.id,
+					ticker: position.asset.ticker,
+					quantity,
+					currentPrice,
+					riskCategory,
+					segment: segment ?? undefined,
+				};
 	const report = {
 		ticker: position.asset.ticker,
 		name: override?.customName ?? position.asset.name,
@@ -288,25 +298,12 @@ function toReportPositionProjection(position: ReportPositionData): ReportPositio
 		quantity,
 		averagePrice: decimalToNullableNumber(position.averagePrice),
 		currentPrice,
-		totalValue: currentPrice === null ? null : roundMoney(quantity * currentPrice),
+		totalValue: calculationInput === null ? null : calculatePositionValue(calculationInput),
 		currency: position.asset.currency,
 		exchange: position.asset.exchange,
 	};
 
-	return {
-		report,
-		calculationInput:
-			currentPrice === null
-				? null
-				: {
-						assetId: position.asset.id,
-						ticker: position.asset.ticker,
-						quantity,
-						currentPrice,
-						riskCategory,
-						segment: segment ?? undefined,
-					},
-	};
+	return { report, calculationInput };
 }
 
 function isPresent<T>(value: T | null): value is T {
@@ -395,10 +392,6 @@ function decimalToNumber(value: DecimalValue): number {
 
 function decimalToNullableNumber(value: DecimalValue | null): number | null {
 	return value === null ? null : decimalToNumber(value);
-}
-
-function roundMoney(value: number): number {
-	return Math.round((value + Number.EPSILON) * MONEY_SCALE) / MONEY_SCALE;
 }
 
 function toDateOnly(value: Date): string {
