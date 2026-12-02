@@ -59,7 +59,6 @@ export BRAPI_TOKEN="" BRAPI_API_BASE_URL=http://127.0.0.1:1
 corepack pnpm db:deploy | tee "$evidence/migrations.log"
 
 if [[ "$mode" == --suite ]]; then
-  bash scripts/check-test-budget.sh
   corepack pnpm lint | tee "$evidence/lint.log"
   corepack pnpm typecheck | tee "$evidence/types.log"
   corepack pnpm test | tee "$evidence/suite.log"

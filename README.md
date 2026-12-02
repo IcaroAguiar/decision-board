@@ -284,6 +284,10 @@ existing plan, list cycles by portfolio, and confirm a contributed amount that
 differs from the planned amount. Cycles track a bounded status, selected
 strategy, optional notes, and remain scoped to the session user.
 
+The monthly workspace shows an em dash for the confirmed contribution until
+the selected cycle has a confirmed amount from the API. The editable field
+shows its own validation, and the summary updates when the API confirms a save.
+
 ## Reports
 
 `@decision-board/reports` can render deterministic Markdown and JSON reports
