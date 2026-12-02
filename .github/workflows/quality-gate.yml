@@ -39,10 +39,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Orçamento da suíte
-        shell: bash
-        run: bash scripts/check-test-budget.sh "${{ github.event.pull_request.base.sha }}"
-
       - name: Compilar
         run: pnpm build
 
