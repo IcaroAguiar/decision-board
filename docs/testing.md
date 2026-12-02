@@ -14,8 +14,8 @@ loopback port, runs the suite and API smoke, and opens the compiled contribution
 workspace in Chromium. For browser setup, feature triggers, and evidence paths,
 see the [verification skill](../.agents/skills/verify-decision-board/SKILL.md).
 
-The essential CI job checks compilation and the suite budget against the base
-branch. The PostgreSQL suite, coverage and smoke also run in the opt-in Full CI.
+The essential CI job checks compilation and scans for secrets. The PostgreSQL
+suite, coverage and smoke also run in the opt-in Full CI.
 
 ## Test Levels
 

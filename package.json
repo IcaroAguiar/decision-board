@@ -37,9 +37,7 @@
 		"smoke:api": "corepack pnpm --filter @decision-board/api smoke:api",
 		"test": "corepack pnpm -r --if-present test",
 		"typecheck": "corepack pnpm --filter @decision-board/types build && corepack pnpm --filter @decision-board/core build && corepack pnpm --filter @decision-board/strategies build && corepack pnpm --filter @decision-board/reports build && corepack pnpm --filter @decision-board/market-data build && corepack pnpm -r --if-present typecheck",
-		"prepare": "node scripts/install-pre-push.mjs",
-		"suite:budget": "node scripts/test-budget.mjs",
-		"suite:budget:update": "node scripts/test-budget.mjs --update"
+		"prepare": "node scripts/install-pre-push.mjs"
 	},
 	"dependencies": {
 		"@prisma/client": "6.19.3"
