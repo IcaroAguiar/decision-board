@@ -182,17 +182,38 @@ export class ReportsService {
 function createReportEnvelope(data: ReportPortfolioData): ReportEnvelope {
 	const positionProjections = data.positions.map(toReportPositionProjection);
 	const positions = positionProjections.map((position) => position.report);
-	const pricedPositions = positionProjections
-		.map((position) => position.calculationInput)
+	const comparablePositions = positionProjections
+		.filter(({ report }) => report.currency === data.baseCurrency)
+		.map(({ calculationInput }) => calculationInput)
 		.filter(isPresent);
 	const cashAccounts = data.cashAccounts.map(toCashAccountInput);
-	const summary = calculatePortfolioSummary(pricedPositions, cashAccounts);
+	const summary = calculatePortfolioSummary(comparablePositions, cashAccounts);
+	const missingPrice = positions.some(
+		(position) => position.quantity > 0 && position.currentPrice === null,
+	);
+	const missingExchangeRate = positions.some(
+		(position) => position.quantity > 0 && position.currency !== data.baseCurrency,
+	);
+	const positionsTruncated = data._count.positions > positions.length;
+	const cashAccountsTruncated = data._count.cashAccounts > cashAccounts.length;
+	const reasons = [
+		...(missingPrice ? ["price_missing"] : []),
+		...(missingExchangeRate ? ["exchange_rate_missing"] : []),
+		...(positionsTruncated ? ["positions_truncated"] : []),
+		...(cashAccountsTruncated ? ["cash_accounts_truncated"] : []),
+	];
+	const positionsComplete = !missingPrice && !missingExchangeRate && !positionsTruncated;
+	const complete = positionsComplete && !cashAccountsTruncated;
+	const pricedPositionCount = positions.filter(({ currentPrice }) => currentPrice !== null).length;
+	const unpricedPositionCount = positions.length - pricedPositionCount;
+	const knownSubtotal =
+		complete || comparablePositions.length || cashAccounts.length ? summary.totalValue : null;
+	const allocation = complete ? summary.allocation : null;
 	const strategy = getReportStrategy(data);
 	const strategyEvaluation = evaluateStrategy(
-		{
-			positions: pricedPositions,
-			cashAccounts,
-		},
+		complete
+			? { positions: comparablePositions, cashAccounts }
+			: { positions: [], cashAccounts: [] },
 		strategy,
 	);
 
@@ -211,7 +232,7 @@ function createReportEnvelope(data: ReportPortfolioData): ReportEnvelope {
 			latestCycles: data.contributionCycles.map(toContributionCycleReport),
 		},
 		cash: {
-			totalValue: summary.cashValue,
+			totalValue: cashAccountsTruncated ? null : summary.cashValue,
 			accounts: data.cashAccounts.map(toCashAccountReport),
 		},
 		portfolio: {
@@ -219,31 +240,34 @@ function createReportEnvelope(data: ReportPortfolioData): ReportEnvelope {
 			baseCurrency: data.baseCurrency,
 			createdAt: data.createdAt.toISOString(),
 			updatedAt: data.updatedAt.toISOString(),
-			totalValue: summary.totalValue,
-			positionsValue: summary.positionsValue,
-			cashValue: summary.cashValue,
-			positionCount: data.positions.length,
-			pricedPositionCount: pricedPositions.length,
-			unpricedPositionCount: data.positions.length - pricedPositions.length,
-			cashAccountCount: data.cashAccounts.length,
+			totalValue: complete ? summary.totalValue : null,
+			positionsValue: positionsComplete ? summary.positionsValue : null,
+			cashValue: cashAccountsTruncated ? null : summary.cashValue,
+			positionCount: data._count.positions,
+			pricedPositionCount,
+			unpricedPositionCount,
+			cashAccountCount: data._count.cashAccounts,
+			valuation: {
+				status: complete ? "complete" : "partial",
+				knownSubtotal,
+				reasons,
+			},
 		},
 		positions,
 		allocation: {
-			byAsset: summary.allocation.byAsset.map(({ ticker, value, percent }) => ({
-				ticker,
-				value,
-				percent,
-			})),
-			byRiskCategory: summary.allocation.byRiskCategory,
-			bySegment: summary.allocation.bySegment,
-			estimatedDividends: summary.estimatedDividends,
+			byAsset:
+				allocation?.byAsset.map(({ ticker, value, percent }) => ({ ticker, value, percent })) ??
+				null,
+			byRiskCategory: allocation?.byRiskCategory ?? null,
+			bySegment: allocation?.bySegment ?? null,
+			estimatedDividends: null,
 		},
 		alerts: strategyEvaluation.alerts,
 		reviewPolicy: {
 			reportIntervalDays: strategy.reportIntervalDays,
 			nextAction: "review required by configured cadence",
-			pricedPositionCount: pricedPositions.length,
-			unpricedPositionCount: data.positions.length - pricedPositions.length,
+			pricedPositionCount,
+			unpricedPositionCount,
 		},
 		userNotes: [],
 	};

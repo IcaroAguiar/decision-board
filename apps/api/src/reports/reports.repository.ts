@@ -30,6 +30,7 @@ export interface ReportPortfolioData {
 	baseCurrency: string;
 	createdAt: Date;
 	updatedAt: Date;
+	_count: { positions: number; cashAccounts: number };
 	positions: ReportPositionData[];
 	cashAccounts: ReportCashAccountData[];
 	contributionPlans: ReportContributionPlanData[];
@@ -153,6 +154,7 @@ export class ReportsRepository {
 					baseCurrency: true,
 					createdAt: true,
 					updatedAt: true,
+					_count: { select: { positions: true, cashAccounts: true } },
 					positions: {
 						take: REPORT_POSITION_LIMIT,
 						orderBy: [
