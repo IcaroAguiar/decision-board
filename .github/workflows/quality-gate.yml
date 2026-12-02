@@ -15,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # O único job de todo PR: compilação, orçamento da suíte e varredura de segredos.
+  # O único job de todo PR: compilação e varredura de segredos.
   # Orçamento de trabalho de 5 minutos: se estourar, a correção é tirar peso do job, nunca aumentar o orçamento.
   quality-gate:
     # Forks rodam também, em runner hospedado sem segredos: um check obrigatório pulado conta como aprovado.

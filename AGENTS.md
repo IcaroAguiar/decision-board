@@ -74,6 +74,8 @@ prefer those sources over copying commands here.
 
 ## Testing and verification
 
+- When changing behavior, prove the affected flow with the project’s `verify` skill or through its public interface. A test should fail when behavior breaks and keep passing when only implementation details change. Use unit tests for pure rules, property tests for invariants, and differential tests for behavior-preserving rewrites. Use counts only for diagnosis.
+
 - Run the smallest checks that cover the changed behavior. Broaden only when shared dependencies, failures, or unresolved risks require more coverage. For documentation-only edits, verify the changed facts and references.
 - Use the applicable sections of `docs/testing.md` for lint, typecheck, test, build, coverage, smoke, and Postgres-backed validation.
 - Each analysis method ships the synthetic acceptance cases of its requirement sheet, with known answers and documented tolerances.
