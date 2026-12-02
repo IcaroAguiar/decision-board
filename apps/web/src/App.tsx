@@ -75,10 +75,9 @@ export function App() {
 	const confirmedAmountValidation = normalizeConfirmedAmount(confirmedAmount);
 	const confirmedAmountError =
 		confirmedAmount.trim().length > 0 ? confirmedAmountValidation.error : null;
+	const savedConfirmedAmount = selectedCycle?.confirmedAmount ?? null;
 	const confirmedAmountDisplay =
-		confirmedAmount.trim().length > 0 && confirmedAmountValidation.error
-			? "Valor inválido"
-			: formatCurrency(selectedCycle?.confirmedAmount ?? confirmedAmount);
+		savedConfirmedAmount === null ? "—" : formatCurrency(savedConfirmedAmount);
 	const visibleReport = selectedCycle?.id === lastReportCycleId ? lastReport : null;
 	const canLoad = portfolioId.trim().length > 0;
 	const canCreateCycle = Boolean(activePlan) && !selectedCycle;
