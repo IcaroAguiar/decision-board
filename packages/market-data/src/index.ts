@@ -24,7 +24,6 @@ export interface BrapiMarketDataProviderConfig {
 	baseUrl?: string;
 	timeoutMs?: number;
 	fetch?: typeof fetch;
-	now?: () => Date;
 }
 
 export interface ManualQuoteSnapshotInput {
@@ -37,7 +36,6 @@ export interface ManualQuoteSnapshotInput {
 const DEFAULT_BRAPI_BASE_URL = "https://brapi.dev";
 const DEFAULT_BRAPI_TIMEOUT_MS = 5000;
 const BRAPI_QUOTE_PATH = "/api/quote/";
-const DEFAULT_CURRENCY = "BRL";
 const ABORT_ERROR_NAME = "AbortError";
 const BRAPI_INVALID_RESPONSE_CODE = "BRAPI_INVALID_RESPONSE";
 const BRAPI_NETWORK_ERROR_CODE = "BRAPI_NETWORK_ERROR";
@@ -83,14 +81,12 @@ export class BrapiMarketDataProvider implements MarketDataProvider {
 	private readonly baseUrl: URL;
 	private readonly timeoutMs: number;
 	private readonly fetcher: typeof fetch;
-	private readonly now: () => Date;
 	private readonly token?: string;
 
 	constructor(config: BrapiMarketDataProviderConfig = {}) {
 		this.baseUrl = parseBaseUrl(config.baseUrl ?? DEFAULT_BRAPI_BASE_URL);
 		this.timeoutMs = config.timeoutMs ?? DEFAULT_BRAPI_TIMEOUT_MS;
 		this.fetcher = config.fetch ?? globalThis.fetch;
-		this.now = config.now ?? (() => new Date());
 		this.token = normalizeOptionalText(config.token);
 	}
 
@@ -106,7 +102,7 @@ export class BrapiMarketDataProvider implements MarketDataProvider {
 		}
 
 		const response = await this.fetchQuote(normalizedTickers);
-		return parseBrapiQuoteResponse(response, this.now);
+		return parseBrapiQuoteResponse(response);
 	}
 
 	private async fetchQuote(tickers: string[]): Promise<unknown> {
@@ -127,7 +123,7 @@ export class BrapiMarketDataProvider implements MarketDataProvider {
 				);
 			}
 
-			return response.json();
+			return await response.json();
 		} catch (error) {
 			if (error instanceof MarketDataProviderError) {
 				throw error;
@@ -135,6 +131,13 @@ export class BrapiMarketDataProvider implements MarketDataProvider {
 
 			if (isAbortError(error)) {
 				throw new MarketDataProviderError("brapi quote request timed out", BRAPI_TIMEOUT_CODE);
+			}
+
+			if (error instanceof SyntaxError) {
+				throw new MarketDataProviderError(
+					"brapi quote response is not valid JSON",
+					BRAPI_INVALID_RESPONSE_CODE,
+				);
 			}
 
 			throw new MarketDataProviderError("brapi quote request failed", BRAPI_NETWORK_ERROR_CODE);
@@ -174,7 +177,7 @@ function normalizeTickers(tickers: string[]): string[] {
 		.map(assertSupportedTicker);
 }
 
-function parseBrapiQuoteResponse(payload: unknown, now: () => Date): QuoteSnapshot[] {
+function parseBrapiQuoteResponse(payload: unknown): QuoteSnapshot[] {
 	const response = readRecord(payload, "brapi response");
 	const results = response.results;
 
@@ -185,32 +188,26 @@ function parseBrapiQuoteResponse(payload: unknown, now: () => Date): QuoteSnapsh
 		);
 	}
 
-	return results.map((quote) => parseBrapiQuote(quote, now));
+	return results.map((quote) => parseBrapiQuote(quote));
 }
 
-function parseBrapiQuote(payload: unknown, now: () => Date): QuoteSnapshot {
+function parseBrapiQuote(payload: unknown): QuoteSnapshot {
 	const quote = readRecord(payload, "brapi quote");
 	const ticker = assertSupportedTicker(readString(quote.symbol, "symbol").toUpperCase());
 	const price = readPositiveNumber(quote.regularMarketPrice, "regularMarketPrice");
-	const currency =
-		quote.currency === undefined
-			? DEFAULT_CURRENCY
-			: readString(quote.currency, "currency").toUpperCase();
-	const regularMarketTime =
-		quote.regularMarketTime === undefined
-			? undefined
-			: readString(quote.regularMarketTime, "regularMarketTime");
+	const currency = readString(quote.currency, "currency").toUpperCase();
+	const regularMarketTime = readString(quote.regularMarketTime, "regularMarketTime");
 
 	return {
 		ticker,
 		price: price.toString(),
 		currency,
 		provider: brapiMarketDataProviderName,
-		capturedAt: readTimestamp(regularMarketTime, now),
+		capturedAt: readTimestamp(regularMarketTime),
 		rawPayload: {
 			symbol: ticker,
 			regularMarketPrice: price,
-			...(regularMarketTime ? { regularMarketTime } : {}),
+			regularMarketTime,
 			currency,
 		},
 	};
@@ -251,13 +248,15 @@ function readPositiveNumber(value: unknown, field: string): number {
 	return value;
 }
 
-function readTimestamp(value: unknown, now: () => Date): Date {
-	if (typeof value !== "string") {
-		return now();
-	}
-
+function readTimestamp(value: string): Date {
 	const capturedAt = new Date(value);
-	return Number.isNaN(capturedAt.getTime()) ? now() : capturedAt;
+	if (!Number.isFinite(capturedAt.getTime())) {
+		throw new MarketDataProviderError(
+			"regularMarketTime is not a valid date",
+			BRAPI_INVALID_RESPONSE_CODE,
+		);
+	}
+	return capturedAt;
 }
 
 function isAbortError(error: unknown): boolean {
