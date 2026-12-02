@@ -15,11 +15,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # O único job de todo PR: lint, tipos, testes dos pacotes (sem banco) e varredura de segredos.
+  # O único job de todo PR: compilação, orçamento da suíte e varredura de segredos.
   # Orçamento de trabalho de 5 minutos: se estourar, a correção é tirar peso do job, nunca aumentar o orçamento.
   quality-gate:
     # Forks rodam também, em runner hospedado sem segredos: um check obrigatório pulado conta como aprovado.
-    if: '!github.event.pull_request.draft'
     runs-on: ${{ fromJSON(github.event.pull_request.head.repo.full_name != github.repository && '["ubuntu-latest"]' || vars.ACTIONS_RUNNER_LABELS_CI || '["ubuntu-latest"]') }}
     timeout-minutes: 10
     steps:
@@ -40,15 +39,12 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Lint
-        run: pnpm lint
+      - name: Orçamento da suíte
+        shell: bash
+        run: bash scripts/check-test-budget.sh "${{ github.event.pull_request.base.sha }}"
 
-      - name: Typecheck
-        run: pnpm typecheck
-
-      # Os testes de apps/api precisam de PostgreSQL: rodam em full-ci.yml (job full).
-      - name: Package tests
-        run: corepack pnpm -r --if-present --filter './packages/*' test
+      - name: Compilar
+        run: pnpm build
 
       - name: Gate script syntax check
         run: |

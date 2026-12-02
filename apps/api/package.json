@@ -7,7 +7,7 @@
 		"build": "tsc -p tsconfig.json",
 		"dev": "tsx watch src/main.ts",
 		"smoke:api": "corepack pnpm --filter @decision-board/types build && corepack pnpm --filter @decision-board/core build && corepack pnpm --filter @decision-board/reports build && corepack pnpm --filter @decision-board/market-data build && corepack pnpm --filter @decision-board/strategies build && corepack pnpm build && node dist/smoke/api-smoke.js",
-		"test": "corepack pnpm build && node --test --test-concurrency=1 \"dist/**/*.test.js\"",
+		"test": "corepack pnpm build && node ../../scripts/run-package-tests.mjs --test-concurrency=1",
 		"typecheck": "tsc -p tsconfig.json --noEmit"
 	},
 	"dependencies": {
@@ -26,6 +26,7 @@
 		"rxjs": "7.8.2"
 	},
 	"devDependencies": {
+		"fast-check": "3.23.2",
 		"tsx": "4.23.15",
 		"typescript": "5.9.3"
 	}

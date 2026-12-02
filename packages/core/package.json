@@ -11,13 +11,14 @@
 	},
 	"scripts": {
 		"build": "tsc -p tsconfig.json",
-		"test": "corepack pnpm --filter @decision-board/types build && corepack pnpm build && node --test \"dist/**/*.test.js\"",
+		"test": "corepack pnpm --filter @decision-board/types build && corepack pnpm build && node ../../scripts/run-package-tests.mjs",
 		"typecheck": "tsc -p tsconfig.json --noEmit"
 	},
 	"dependencies": {
 		"@decision-board/types": "workspace:*"
 	},
 	"devDependencies": {
+		"fast-check": "3.23.2",
 		"typescript": "5.9.3"
 	}
 }
