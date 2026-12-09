@@ -326,6 +326,13 @@ mark confirmed cycles as report-due when the selected strategy cadence has
 elapsed. Both jobs are idempotent: cycle creation is unique per plan/month, and
 report-due markers are written once per cycle.
 
+When upgrading `pg-boss` to `12.40.1` (`pgboss` schema `30` to `48`), stop the
+old `JOBS_ENABLED=true` process first, start exactly one new `JOBS_ENABLED=true`
+API process outside the `03:00` and `04:00` UTC schedule windows so startup does
+not overlap scheduled runs, and verify schema `48` and job execution before
+restoring normal traffic. If startup fails with `55P03`, clear the blocking
+database transaction and retry.
+
 ## Market Data
 
 Manual market data is the baseline provider and does not require external API
