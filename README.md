@@ -328,9 +328,10 @@ report-due markers are written once per cycle.
 
 When upgrading `pg-boss` to `12.40.1` (`pgboss` schema `30` to `48`), stop the
 old `JOBS_ENABLED=true` process first, start exactly one new `JOBS_ENABLED=true`
-API process outside the `03:00` and `04:00` UTC schedule windows so startup
-migration avoids `55P03` lock contention and overlapping schedulers, and verify
-schema `48` and job execution before restoring normal traffic.
+API process outside the `03:00` and `04:00` UTC schedule windows so startup does
+not overlap scheduled runs, and verify schema `48` and job execution before
+restoring normal traffic. If startup fails with `55P03`, clear the blocking
+database transaction and retry.
 
 ## Market Data
 
