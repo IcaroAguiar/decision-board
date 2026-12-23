@@ -27,7 +27,7 @@
 	},
 	"devDependencies": {
 		"fast-check": "3.23.2",
-		"tsx": "4.23.15",
+		"tsx": "4.23.16",
 		"typescript": "5.9.3"
 	}
 }
